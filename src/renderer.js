@@ -502,6 +502,7 @@ p{margin:0 0 1em}a{color:var(--p)}img{max-width:100%;display:block}
 .spacer.s-sm{padding:16px 0}.spacer.s-md{padding:40px 0}.spacer.s-lg{padding:80px 0}.spacer hr{border:0;border-top:1px solid rgba(127,127,127,.25);margin:0}
 .foot{background:var(--sf);padding:56px 0 28px;font-size:.95rem}.foot-top{display:flex;justify-content:space-between;gap:32px;flex-wrap:wrap}.foot p{color:var(--mu);max-width:420px;margin-top:8px}
 .foot nav{display:flex;gap:22px;flex-wrap:wrap}.foot nav a{color:var(--tx);text-decoration:none;opacity:.75}.foot nav a:hover{opacity:1}.foot-bottom{margin-top:40px;padding-top:20px;border-top:1px solid rgba(127,127,127,.2);color:var(--mu);font-size:.88rem}
+.wsb-badge{position:fixed;right:16px;bottom:16px;z-index:90;background:#111;color:#fff!important;font:600 12px/1 system-ui,sans-serif;padding:9px 13px;border-radius:999px;text-decoration:none;box-shadow:0 6px 20px rgba(0,0,0,.25);opacity:.92}.wsb-badge:hover{opacity:1}
 .notice{background:#ecfdf5;color:#065f46;padding:14px 20px;text-align:center;font-weight:600}
 @media(max-width:900px){.grid.c3,.grid.c4{grid-template-columns:repeat(2,1fr)}.hero.split,.split-2{grid-template-columns:1fr;gap:36px}.split-2.img-right .split-img{order:0}}
 @media(max-width:600px){.grid.c2,.grid.c3,.grid.c4{grid-template-columns:1fr}.gallery.grid{grid-template-columns:repeat(2,1fr)}.sec{padding:64px 0}.hero-sec{padding:72px 0}.hero-bgimg{padding:110px 0}}
@@ -551,6 +552,7 @@ p{margin:0 0 1em}a{color:var(--p)}img{max-width:100%;display:block}
 
     if (!blocks.length && ctx.mode === 'edit') body = '<div class="wsb-empty">This page is empty — add a block from the left panel.</div>';
     if (opts.notice) body = '<div class="notice">' + esc(opts.notice) + '</div>' + body;
+    if (opts.badge) body += '<a class="wsb-badge" href="' + esc(safeUrl(opts.badge.href)) + '" target="_blank" rel="noopener">⚡ ' + esc(opts.badge.text) + '</a>';
 
     const siteTitle = seo.title || 'My Site';
     const title = page.slug ? page.title + ' | ' + siteTitle : siteTitle;

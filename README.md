@@ -66,6 +66,24 @@ On Vercel, customers' custom domains are added to your Vercel project automatica
 Their DNS instructions show Vercel's targets (`CNAME cname.vercel-dns.com`, or `A 76.76.21.21` for root domains), and
 Vercel issues the HTTPS certificates. Image uploads are limited to 4 MB, because Vercel caps request bodies at 4.5 MB.
 
+## Plans, subscriptions and admin
+
+| Plan | Price | Websites | Custom domains | "Made with" badge |
+|---|---|---|---|---|
+| Starter | $0 | 1 | – | yes |
+| Pro | $12/mo | 5 | 3 | no |
+| Business | $29/mo | 25 | 25 | no |
+
+Prices and limits live in `src/plans.js`.
+
+**Stripe setup**
+1. In Stripe → Products, create a "Pro" and a "Business" product, each with a monthly recurring price. Copy the two `price_...` IDs into `STRIPE_PRICE_PRO` / `STRIPE_PRICE_BUSINESS`.
+2. Developers → API keys: put the secret key in `STRIPE_SECRET_KEY`.
+3. Developers → Webhooks: add endpoint `https://<your app>/stripe/webhook` with events `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`. Put its signing secret in `STRIPE_WEBHOOK_SECRET`.
+4. Settings → Billing → Customer portal: enable it so customers can switch plans, update cards and cancel.
+
+**Admin panel** – set `ADMIN_EMAILS=you@example.com` (comma separated), sign up with that email and open `/admin`. You'll see revenue (MRR), customers by plan, every registered customer with their package, sites and payments, and you can assign plans for free, suspend accounts (their sites go offline) or promote other admins.
+
 ## Self-host instead (Docker + Caddy)
 
 1. **Get a server** with ports 80 and 443 open, then install Docker.

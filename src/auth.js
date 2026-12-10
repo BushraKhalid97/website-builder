@@ -1,6 +1,10 @@
 const crypto = require('crypto');
 const db = require('./db');
 const { PROTOCOL } = require('./config');
+const { effectivePlan } = require('./plans');
+
+// Accounts with these emails are always admins (comma-separated env var), plus any user with is_admin = true.
+const ADMIN_EMAILS = new Set(String(process.env.ADMIN_EMAILS || '').toLowerCase().split(',').map((s) => s.trim()).filter(Boolean));
 
 const SESSION_DAYS = 30;
 
@@ -52,9 +56,21 @@ async function loadUser(req, res, next) {
   req.user = null;
   const token = currentToken(req);
   if (token) {
-    const row = await db.get('SELECT u.id, u.email, u.name FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ? AND s.expires_at > ?', token, Date.now());
-    if (row) req.user = { id: row.id, email: row.email, name: row.name };
+    const row = await db.get(`SELECT u.id, u.email, u.name, u.plan, u.plan_status, u.plan_renews_at, u.cancel_at_period_end,
+        u.stripe_customer_id, u.stripe_subscription_id, u.is_admin, u.suspended
+      FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ? AND s.expires_at > ?`, token, Date.now());
+    if (row && !row.suspended) {
+      req.user = row;
+      req.user.planInfo = effectivePlan(row);
+      req.user.isAdmin = row.is_admin || ADMIN_EMAILS.has(row.email);
+    }
   }
+  next();
+}
+
+function requireAdmin(req, res, next) {
+  if (!req.user) return res.redirect('/login?next=' + encodeURIComponent(req.originalUrl));
+  if (!req.user.isAdmin) return res.status(404).send('Not found');
   next();
 }
 
@@ -64,4 +80,4 @@ function requireUser(req, res, next) {
   res.redirect('/login?next=' + encodeURIComponent(req.originalUrl));
 }
 
-module.exports = { hashPassword, verifyPassword, createSession, destroySession, destroyOtherSessions, loadUser, requireUser };
+module.exports = { hashPassword, verifyPassword, createSession, destroySession, destroyOtherSessions, loadUser, requireUser, requireAdmin, ADMIN_EMAILS };
