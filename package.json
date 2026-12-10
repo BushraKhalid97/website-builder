@@ -2,17 +2,20 @@
   "name": "sitebuilder",
   "version": "1.0.0",
   "private": true,
-  "description": "Multi-tenant website builder: templates, visual editor, publish to subdomain or custom domain",
+  "description": "Multi-tenant website builder: templates, visual editor, publish to subdomain or custom domain (Vercel or self-hosted)",
   "main": "src/server.js",
   "scripts": {
-    "start": "node --disable-warning=ExperimentalWarning src/server.js",
-    "dev": "node --watch --disable-warning=ExperimentalWarning src/server.js"
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js"
   },
   "engines": {
-    "node": ">=22.13"
+    "node": ">=20"
   },
   "dependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "@vercel/blob": "^1.1.1",
     "express": "^4.21.2",
-    "nodemailer": "^6.10.1"
+    "nodemailer": "^6.10.1",
+    "pg": "^8.23.1"
   }
 }

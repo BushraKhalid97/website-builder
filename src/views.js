@@ -4,6 +4,9 @@ const { ROOT_DOMAIN, CNAME_TARGET, SERVER_IP } = require('./config');
 
 const APP_NAME = process.env.APP_NAME || 'SiteForge';
 
+// Dates come back from Postgres as Date objects; show them as "2026-12-10 14:55".
+const fmt = (d) => (d ? esc(new Date(d).toISOString().slice(0, 16).replace('T', ' ')) : '');
+
 function layout({ title, user, body, flash, wide }) {
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title ? title + ' · ' + APP_NAME : APP_NAME)}</title><link rel="stylesheet" href="/static/app.css"></head><body>
@@ -79,9 +82,14 @@ function dashboard(sites, urls) {
   <div class="sgrid">${sites.map((s) => `<div class="scard card">
     <div class="srow"><h3>${esc(s.name)}</h3><span class="status ${s.published_at ? 'live' : ''}">${s.published_at ? 'Live' : 'Draft'}</span></div>
     ${s.published_at ? `<a class="url" href="${esc(urls(s).primary)}" target="_blank">${esc(urls(s).primary.replace(/^https?:\/\//, ''))} ↗</a>` : `<span class="muted url">Not published yet</span>`}
-    <p class="muted small">Updated ${esc(s.updated_at)} UTC</p>
+    <p class="muted small">Updated ${fmt(s.updated_at)} UTC</p>
     <div class="row"><a class="btn sm" href="/editor/site/${s.id}">Edit</a><a class="btn sm ghost" href="/sites/${s.id}/settings">Publish & domains</a></div>
   </div>`).join('')}</div>`;
+}
+
+// Extra records the hosting provider (Vercel) asks for, e.g. a _vercel TXT record.
+function providerRecords(d) {
+  try { return JSON.parse(d.provider_records || '[]') || []; } catch (e) { return []; }
 }
 
 function dnsInstructions(d) {
@@ -93,6 +101,7 @@ function dnsInstructions(d) {
     ${apex
       ? `<tr><td>A</td><td><code>${esc(d.hostname)}</code> (or <code>@</code>)</td><td><code>${esc(SERVER_IP || '<your server IP>')}</code></td></tr>`
       : `<tr><td>CNAME</td><td><code>${esc(d.hostname)}</code></td><td><code>${esc(CNAME_TARGET)}</code></td></tr>`}
+    ${providerRecords(d).map((r) => `<tr><td>${esc(r.type)}</td><td><code>${esc(r.domain)}</code></td><td><code>${esc(r.value)}</code></td></tr>`).join('')}
   </table>
   <p class="muted small">${apex ? 'Root domains cannot use CNAME at most DNS providers — use the A record. If you also want <code>www.' + esc(d.hostname) + '</code>, add it as a separate domain.' : ''} DNS changes can take a few minutes up to 48 hours. HTTPS certificates are issued automatically once the domain points here.</p>`;
 }
@@ -100,7 +109,7 @@ function dnsInstructions(d) {
 function settingsPage(site, domains, urls, submissions, flash) {
   const u = urls(site);
   return `<a class="back" href="/dashboard">← My sites</a>
-  <div class="head-row"><div><h1>${esc(site.name)}</h1><p class="muted">${site.published_at ? `Live since last publish on ${esc(site.published_at)} UTC` : 'Draft — not published yet'}</p></div>
+  <div class="head-row"><div><h1>${esc(site.name)}</h1><p class="muted">${site.published_at ? `Live since last publish on ${fmt(site.published_at)} UTC` : 'Draft — not published yet'}</p></div>
   <div class="row"><a class="btn ghost" href="/preview/site/${site.id}/" target="_blank">Preview draft ↗</a><a class="btn" href="/editor/site/${site.id}">Open editor</a></div></div>
 
   <section class="card">
@@ -130,7 +139,7 @@ function settingsPage(site, domains, urls, submissions, flash) {
       <div class="srow"><strong>${esc(d.hostname)}</strong>
         <span class="status ${d.verified_at ? 'live' : 'pending'}">${d.verified_at ? 'Connected' : 'Pending DNS'}</span></div>
       ${d.verified_at
-        ? `<p class="small">Verified ${esc(d.verified_at)} UTC · <a href="${esc((u.proto) + '://' + d.hostname)}" target="_blank">Open ↗</a></p>`
+        ? `<p class="small">Verified ${fmt(d.verified_at)} UTC · <a href="${esc((u.proto) + '://' + d.hostname)}" target="_blank">Open ↗</a></p>`
         : dnsInstructions(d)}
       <div class="row">
         ${d.verified_at ? '' : `<form method="post" action="/sites/${site.id}/domains/${d.id}/verify"><button class="btn sm">Verify DNS</button></form>`}
@@ -140,7 +149,7 @@ function settingsPage(site, domains, urls, submissions, flash) {
 
   <section class="card">
     <h2>Form submissions <span class="muted">(${submissions.length})</span></h2>
-    ${submissions.length ? `<table class="subs"><tr><th>Date</th><th>Name</th><th>Email</th><th>Message</th></tr>${submissions.map((s) => `<tr><td>${esc(s.created_at)}</td><td>${esc(s.name)}</td><td><a href="mailto:${esc(s.email)}">${esc(s.email)}</a></td><td>${esc(s.message)}</td></tr>`).join('')}</table>` : '<p class="muted">Messages sent through your contact form will show up here.</p>'}
+    ${submissions.length ? `<table class="subs"><tr><th>Date</th><th>Name</th><th>Email</th><th>Message</th></tr>${submissions.map((s) => `<tr><td>${fmt(s.created_at)}</td><td>${esc(s.name)}</td><td><a href="mailto:${esc(s.email)}">${esc(s.email)}</a></td><td>${esc(s.message)}</td></tr>`).join('')}</table>` : '<p class="muted">Messages sent through your contact form will show up here.</p>'}
   </section>
 
   <section class="card danger-zone">

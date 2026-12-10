@@ -1,27 +1,28 @@
-// Small in-memory fixed-window rate limiter (per process). For several app
-// servers, move this to Redis.
-const buckets = new Map();
+// Fixed-window rate limiter stored in Postgres, so it works across many
+// serverless instances (Vercel) as well as a single server.
+const db = require('./db');
 
-// Records one hit for `key`; returns false once more than `limit` hits happened within `windowMs`.
-function hit(key, limit, windowMs) {
+// Records one hit for `key`; resolves false once more than `limit` hits happened within `windowMs`.
+async function hit(key, limit, windowMs) {
   const now = Date.now();
-  let b = buckets.get(key);
-  if (!b || b.reset <= now) { b = { n: 0, reset: now + windowMs }; buckets.set(key, b); }
-  b.n++;
-  return b.n <= limit;
+  const row = await db.get(
+    `INSERT INTO rate_limits (key, n, reset_at) VALUES (?, 1, ?)
+     ON CONFLICT (key) DO UPDATE SET
+       n = CASE WHEN rate_limits.reset_at <= ? THEN 1 ELSE rate_limits.n + 1 END,
+       reset_at = CASE WHEN rate_limits.reset_at <= ? THEN EXCLUDED.reset_at ELSE rate_limits.reset_at END
+     RETURNING n`,
+    key, now + windowMs, now, now);
+  return row.n <= limit;
 }
 
 // Checks without recording a hit.
-function blocked(key, limit) {
-  const b = buckets.get(key);
-  return !!b && b.reset > Date.now() && b.n >= limit;
+async function blocked(key, limit) {
+  const row = await db.get('SELECT n FROM rate_limits WHERE key = ? AND reset_at > ?', key, Date.now());
+  return !!row && row.n >= limit;
 }
 
-function clear(key) { buckets.delete(key); }
-
-setInterval(() => {
-  const now = Date.now();
-  for (const [k, b] of buckets) if (b.reset <= now) buckets.delete(k);
-}, 60e3).unref();
+async function clear(key) {
+  await db.run('DELETE FROM rate_limits WHERE key = ?', key);
+}
 
 module.exports = { hit, blocked, clear };
