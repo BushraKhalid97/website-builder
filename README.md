@@ -13,6 +13,7 @@ with automatic HTTPS.
 | **Publishing** | Draft and live are kept separate: edits stay private until you click **Publish**. Unpublish anytime. |
 | **Subdomains** | Every site gets `<name>.ROOT_DOMAIN`, which the user can change. Reserved names (www, app, api…) are blocked. |
 | **Custom domains** | The user adds a domain and gets the DNS records to create (a TXT record for ownership, plus a CNAME or A record for routing). One click verifies it, then HTTPS is issued automatically by Caddy. |
+| **Accounts** | Sign up and log in, password reset by email (1-hour single-use links), an account page to change name and password, and "sign out of other devices". Failed logins are limited per account (8 per 15 min) and per IP. |
 | **Forms** | The Contact block's form posts to the live site. Submissions appear in the site settings, with a honeypot and rate limit against spam. |
 
 ## Run locally
@@ -26,6 +27,8 @@ npm start
 
 - Builder: http://localhost:3000
 - Published sites: http://&lt;subdomain&gt;.localhost:3000. Browsers resolve `*.localhost` to your machine automatically.
+
+Password-reset emails are printed in the terminal until you set the `SMTP_*` variables in `.env`.
 
 To test custom domains locally, start with `SKIP_DOMAIN_VERIFY=true npm start`, add a domain,
 click Verify, then run `curl -H "Host: www.yourdomain.com" http://localhost:3000/`.
@@ -76,6 +79,8 @@ src/
   templates.js   built-in templates (seeded on startup)
   views.js       dashboard/settings HTML
   auth.js        scrypt passwords, cookie sessions
+  mailer.js      SMTP email (falls back to the server log)
+  ratelimit.js   in-memory rate limiter
   db.js          SQLite schema
   config.js      environment configuration
 public/
@@ -96,5 +101,8 @@ user text through `esc()` / `inline()` and URLs through `link()` / `safeUrl()`.
 - The session cookie is host-only on the app domain, so it is never sent to user sites on subdomains.
   It is `HttpOnly` and `SameSite=Lax`, and the app also checks `Origin` on every state-changing request.
 - Uploads are limited to PNG, JPEG, GIF and WebP (no SVG), with random filenames and a size limit.
-- Before going public, consider adding: email verification, password reset, login rate limiting, and per-plan
-  limits on sites and domains.
+- Passwords are hashed with scrypt. Reset tokens are stored only as SHA-256 hashes, expire after 1 hour,
+  work once, and using one signs the account out everywhere.
+- Failed logins, sign-ups and reset requests are rate-limited (in memory; use Redis if you run several app servers).
+  The "forgot password" page gives the same answer whether or not an account exists.
+- Still to add before going public: email verification on sign-up, and per-plan limits on sites and domains.

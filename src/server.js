@@ -9,7 +9,9 @@ const { db, q } = require('./db');
 const R = require('./renderer');
 const V = require('./views');
 const { TEMPLATES } = require('./templates');
-const { hashPassword, verifyPassword, createSession, destroySession, loadUser, requireUser } = require('./auth');
+const { hashPassword, verifyPassword, createSession, destroySession, destroyOtherSessions, loadUser, requireUser } = require('./auth');
+const { sendMail } = require('./mailer');
+const RL = require('./ratelimit');
 
 // ---------------------------------------------------------------- seed templates
 for (const t of TEMPLATES) {
@@ -111,7 +113,8 @@ function resolveHost(host) {
 // ---------------------------------------------------------------- app
 const app = express();
 app.disable('x-powered-by');
-app.set('trust proxy', true);
+// Only trust X-Forwarded-For from a local reverse proxy (Caddy), so clients can't fake their IP.
+app.set('trust proxy', process.env.TRUST_PROXY || 'loopback, linklocal, uniquelocal');
 
 // Uploaded images & static assets are served on every host.
 app.use('/uploads', express.static(path.join(cfg.DATA_DIR, 'uploads'), { maxAge: '30d', immutable: true }));
@@ -191,6 +194,7 @@ app.post('/signup', (req, res) => {
   const name = String(req.body.name || '').trim().slice(0, 80);
   const pw = String(req.body.password || '');
   const err = (e) => res.status(400).send(page(req, 'Sign up', V.authForm('signup', { error: e, email, name, next: req.query.next })));
+  if (!RL.hit('signup-ip:' + req.ip, 10, 3600e3)) return err('Too many sign-ups from your network. Please try again later.');
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return err('Please enter a valid email.');
   if (!name) return err('Please enter your name.');
   if (pw.length < 8) return err('Password must be at least 8 characters.');
@@ -203,14 +207,105 @@ app.post('/signup', (req, res) => {
 app.get('/login', (req, res) => res.send(page(req, 'Log in', V.authForm('login', { next: req.query.next }))));
 app.post('/login', (req, res) => {
   const email = String(req.body.email || '').trim().toLowerCase();
+  const fail = (status, error) => res.status(status).send(page(req, 'Log in', V.authForm('login', { error, email, next: req.query.next })));
+  // Count failed attempts per IP and per account; lock out for 15 minutes after too many.
+  const ipKey = 'login-ip:' + req.ip, emailKey = 'login-email:' + email;
+  if (RL.blocked(ipKey, 30) || RL.blocked(emailKey, 8)) {
+    return fail(429, 'Too many failed attempts. Please wait 15 minutes, or reset your password.');
+  }
   const user = q('SELECT * FROM users WHERE email = ?').get(email);
   if (!user || !verifyPassword(String(req.body.password || ''), user.password_hash)) {
-    return res.status(401).send(page(req, 'Log in', V.authForm('login', { error: 'Wrong email or password.', email, next: req.query.next })));
+    RL.hit(ipKey, 30, 900e3);
+    RL.hit(emailKey, 8, 900e3);
+    return fail(401, 'Wrong email or password.');
   }
+  RL.clear(emailKey);
   createSession(res, user.id);
   res.redirect(safeNext(req.query.next) || '/dashboard');
 });
 app.post('/logout', (req, res) => { destroySession(req, res); res.redirect('/'); });
+
+// ---- password reset
+const RESET_TTL = 3600e3;
+const sha256 = (t) => crypto.createHash('sha256').update(t).digest('hex');
+const appUrl = (p) => `${cfg.PROTOCOL}://${cfg.APP_HOST}${portSuffix}${p}`;
+
+function findReset(token) {
+  if (!/^[a-f0-9]{64}$/.test(String(token || ''))) return null;
+  const r = q('SELECT * FROM password_resets WHERE token_hash = ?').get(sha256(token));
+  return r && !r.used_at && r.expires_at > Date.now() ? r : null;
+}
+
+app.get('/forgot', (req, res) => res.send(page(req, 'Reset password', V.forgotPage())));
+app.post('/forgot', async (req, res) => {
+  const email = String(req.body.email || '').trim().toLowerCase().slice(0, 200);
+  if (!RL.hit('forgot-ip:' + req.ip, 10, 900e3)) {
+    return res.status(429).send(page(req, 'Reset password', V.forgotPage({ email, error: 'Too many requests. Please try again in a few minutes.' })));
+  }
+  const user = q('SELECT id, email, name FROM users WHERE email = ?').get(email);
+  // At most 3 emails per account per hour; the response is the same either way,
+  // so this page can't be used to find out which emails have accounts.
+  if (user && RL.hit('forgot-email:' + email, 3, 3600e3)) {
+    const token = crypto.randomBytes(32).toString('hex');
+    q('INSERT INTO password_resets (token_hash, user_id, expires_at) VALUES (?, ?, ?)').run(sha256(token), user.id, Date.now() + RESET_TTL);
+    try {
+      await sendMail({
+        to: user.email,
+        subject: `Reset your ${V.APP_NAME} password`,
+        text: `Hi ${user.name},\n\nSomeone asked to reset the password for your ${V.APP_NAME} account. If that was you, open this link within 1 hour:\n\n${appUrl('/reset?token=' + token)}\n\nIf you didn't ask for this, you can ignore this email; your password won't change.\n`,
+      });
+    } catch (e) {
+      console.error('Password reset email failed:', e.message);
+    }
+  }
+  res.send(page(req, 'Reset password', V.forgotPage({ sent: true, email })));
+});
+
+app.get('/reset', (req, res) => {
+  const token = String(req.query.token || '');
+  res.set('Referrer-Policy', 'no-referrer');
+  res.send(page(req, 'New password', V.resetPage({ token, invalid: !findReset(token) })));
+});
+app.post('/reset', (req, res) => {
+  const token = String(req.body.token || '');
+  const r = findReset(token);
+  if (!r) return res.status(400).send(page(req, 'New password', V.resetPage({ invalid: true })));
+  const pw = String(req.body.password || '');
+  const err = (e) => res.status(400).send(page(req, 'New password', V.resetPage({ token, error: e })));
+  if (pw.length < 8) return err('Password must be at least 8 characters.');
+  if (pw !== String(req.body.password2 || '')) return err("The two passwords don't match.");
+  q('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(pw), r.user_id);
+  q('UPDATE password_resets SET used_at = ? WHERE user_id = ? AND used_at IS NULL').run(Date.now(), r.user_id);
+  q('DELETE FROM sessions WHERE user_id = ?').run(r.user_id);
+  const u = q('SELECT email FROM users WHERE id = ?').get(r.user_id);
+  if (u) RL.clear('login-email:' + u.email);
+  createSession(res, r.user_id);
+  flashRedirect(res, '/dashboard', 'Your password has been changed.');
+});
+
+// ---- account
+app.get('/account', requireUser, (req, res) => res.send(page(req, 'Account', V.accountPage(req.user), { flash: readFlash(req) })));
+app.post('/account/profile', requireUser, (req, res) => {
+  const name = String(req.body.name || '').trim().slice(0, 80);
+  if (!name) return flashRedirect(res, '/account', 'Name cannot be empty.', 'err');
+  q('UPDATE users SET name = ? WHERE id = ?').run(name, req.user.id);
+  flashRedirect(res, '/account', 'Name saved.');
+});
+app.post('/account/password', requireUser, (req, res) => {
+  const user = q('SELECT password_hash FROM users WHERE id = ?').get(req.user.id);
+  const pw = String(req.body.password || '');
+  if (!RL.hit('pwchange:' + req.user.id, 10, 900e3)) return flashRedirect(res, '/account', 'Too many attempts. Please wait a few minutes.', 'err');
+  if (!verifyPassword(String(req.body.current || ''), user.password_hash)) return flashRedirect(res, '/account', 'Your current password is wrong.', 'err');
+  if (pw.length < 8) return flashRedirect(res, '/account', 'New password must be at least 8 characters.', 'err');
+  if (pw !== String(req.body.password2 || '')) return flashRedirect(res, '/account', "The two new passwords don't match.", 'err');
+  q('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(pw), req.user.id);
+  destroyOtherSessions(req, req.user.id);
+  flashRedirect(res, '/account', 'Password changed. Other devices have been signed out.');
+});
+app.post('/account/logout-others', requireUser, (req, res) => {
+  destroyOtherSessions(req, req.user.id);
+  flashRedirect(res, '/account', 'Signed out of all other devices.');
+});
 
 function safeNext(n) {
   n = String(n || '');
@@ -446,7 +541,10 @@ app.use('/api', api);
 app.use((req, res) => res.status(404).send(page(req, 'Not found', V.message('Page not found', "We couldn't find that page.", { href: '/', label: 'Go home' }))));
 
 // Housekeeping: drop expired sessions hourly.
-setInterval(() => q('DELETE FROM sessions WHERE expires_at < ?').run(Date.now()), 3600e3).unref();
+setInterval(() => {
+  q('DELETE FROM sessions WHERE expires_at < ?').run(Date.now());
+  q('DELETE FROM password_resets WHERE expires_at < ?').run(Date.now() - 864e5);
+}, 3600e3).unref();
 
 app.listen(cfg.PORT, () => {
   console.log(`${V.APP_NAME} running`);

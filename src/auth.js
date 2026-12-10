@@ -40,6 +40,15 @@ function destroySession(req, res) {
   res.setHeader('Set-Cookie', 'sid=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
 }
 
+function currentToken(req) {
+  return parseCookies(req.headers.cookie).sid || '';
+}
+
+// Signs the user out everywhere except the session making this request.
+function destroyOtherSessions(req, userId) {
+  q('DELETE FROM sessions WHERE user_id = ? AND token != ?').run(userId, currentToken(req));
+}
+
 function loadUser(req, res, next) {
   const token = parseCookies(req.headers.cookie).sid;
   req.user = null;
@@ -57,4 +66,4 @@ function requireUser(req, res, next) {
   res.redirect('/login?next=' + encodeURIComponent(req.originalUrl));
 }
 
-module.exports = { hashPassword, verifyPassword, createSession, destroySession, loadUser, requireUser };
+module.exports = { hashPassword, verifyPassword, createSession, destroySession, destroyOtherSessions, loadUser, requireUser };

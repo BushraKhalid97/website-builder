@@ -9,7 +9,7 @@ function layout({ title, user, body, flash, wide }) {
 <title>${esc(title ? title + ' · ' + APP_NAME : APP_NAME)}</title><link rel="stylesheet" href="/static/app.css"></head><body>
 <header class="topbar"><a class="logo" href="/">◆ ${esc(APP_NAME)}</a>
 <nav>${user
-    ? `<a href="/dashboard">My sites</a><a href="/templates">Templates</a><span class="who">${esc(user.name)}</span><form method="post" action="/logout"><button class="link">Log out</button></form>`
+    ? `<a href="/dashboard">My sites</a><a href="/templates">Templates</a><a class="who" href="/account">${esc(user.name)}</a><form method="post" action="/logout"><button class="link">Log out</button></form>`
     : `<a href="/templates">Templates</a><a href="/login">Log in</a><a class="btn sm" href="/signup">Get started</a>`}</nav></header>
 <main class="${wide ? 'container wide' : 'container'}">${flash ? `<div class="flash ${esc(flash.type || 'ok')}">${esc(flash.msg)}</div>` : ''}${body}</main>
 <script>document.querySelectorAll('[data-confirm]').forEach(f=>f.addEventListener('submit',e=>{if(!confirm(f.dataset.confirm))e.preventDefault()}))</script>
@@ -37,6 +37,7 @@ function authForm(kind, { error, next, email = '', name = '' } = {}) {
     ${signup ? `<label>Name<input name="name" required maxlength="80" value="${esc(name)}"></label>` : ''}
     <label>Email<input name="email" type="email" required value="${esc(email)}"></label>
     <label>Password<input name="password" type="password" required minlength="${signup ? 8 : 1}"></label>
+    ${signup ? '' : '<p class="small forgot"><a href="/forgot">Forgot password?</a></p>'}
     <button class="btn full">${signup ? 'Create account' : 'Log in'}</button>
   </form>
   <p class="muted">${signup ? 'Already have an account? <a href="/login">Log in</a>' : 'New here? <a href="/signup">Create an account</a>'}</p></div>`;
@@ -158,8 +159,47 @@ function editorPage({ kind, id, name, data, meta }) {
 <script src="/static/renderer.js"></script><script src="/static/editor.js"></script></body></html>`;
 }
 
+function forgotPage({ sent, error, email = '' } = {}) {
+  if (sent) {
+    return `<div class="auth card"><h1>Check your email</h1><p class="muted">If an account exists for <b>${esc(email)}</b>, we've sent a link to reset your password. The link works for 1 hour.</p><a href="/login">Back to log in</a></div>`;
+  }
+  return `<div class="auth card"><h1>Reset your password</h1>
+  <p class="muted">Enter your account email and we'll send you a reset link.</p>
+  ${error ? `<div class="flash err">${esc(error)}</div>` : ''}
+  <form method="post" action="/forgot"><label>Email<input name="email" type="email" required value="${esc(email)}"></label>
+  <button class="btn full">Send reset link</button></form>
+  <p class="muted"><a href="/login">Back to log in</a></p></div>`;
+}
+
+function resetPage({ token, error, invalid } = {}) {
+  if (invalid) {
+    return `<div class="auth card"><h1>Link expired</h1><p class="muted">This reset link is invalid, already used, or older than 1 hour.</p><a class="btn" href="/forgot">Send a new link</a></div>`;
+  }
+  return `<div class="auth card"><h1>Choose a new password</h1>
+  ${error ? `<div class="flash err">${esc(error)}</div>` : ''}
+  <form method="post" action="/reset"><input type="hidden" name="token" value="${esc(token)}">
+  <label>New password<input name="password" type="password" required minlength="8" autocomplete="new-password"></label>
+  <label>Repeat new password<input name="password2" type="password" required minlength="8" autocomplete="new-password"></label>
+  <button class="btn full">Save new password</button></form></div>`;
+}
+
+function accountPage(user) {
+  return `<h1>Account</h1><p class="muted">${esc(user.email)}</p>
+  <section class="card"><h2>Profile</h2>
+    <form method="post" action="/account/profile" class="inline-form"><input name="name" required maxlength="80" value="${esc(user.name)}" aria-label="Name"><button class="btn sm">Save name</button></form></section>
+  <section class="card"><h2>Change password</h2>
+    <form method="post" action="/account/password" class="narrow">
+      <label>Current password<input name="current" type="password" required autocomplete="current-password"></label>
+      <label>New password<input name="password" type="password" required minlength="8" autocomplete="new-password"></label>
+      <label>Repeat new password<input name="password2" type="password" required minlength="8" autocomplete="new-password"></label>
+      <button class="btn">Change password</button></form>
+    <p class="muted small">Changing your password signs you out on all other devices.</p></section>
+  <section class="card"><h2>Sessions</h2>
+    <form method="post" action="/account/logout-others"><button class="btn ghost">Sign out of all other devices</button></form></section>`;
+}
+
 function message(title, text, link) {
   return `<div class="empty card"><h1>${esc(title)}</h1><p class="muted">${esc(text)}</p>${link ? `<a class="btn" href="${esc(link.href)}">${esc(link.label)}</a>` : ''}</div>`;
 }
 
-module.exports = { layout, landing, authForm, templatesPage, dashboard, settingsPage, editorPage, message, APP_NAME };
+module.exports = { layout, landing, authForm, forgotPage, resetPage, accountPage, templatesPage, dashboard, settingsPage, editorPage, message, APP_NAME };
