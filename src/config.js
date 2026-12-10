@@ -4,13 +4,18 @@ const ROOT_DOMAIN = (process.env.ROOT_DOMAIN || 'localhost').toLowerCase();
 const PORT = parseInt(process.env.PORT || '3000', 10);
 const isLocal = ROOT_DOMAIN === 'localhost' || ROOT_DOMAIN.endsWith('.localhost');
 const onVercel = !!process.env.VERCEL;
+// Without a platform domain on Vercel, the dashboard runs on the project's *.vercel.app address
+// and published sites are served at <app>/s/<name> instead of <name>.ROOT_DOMAIN.
+const noDomainOnVercel = onVercel && !process.env.ROOT_DOMAIN;
 
 module.exports = {
   PORT,
   // Base domain. Published sites live at <subdomain>.<ROOT_DOMAIN>
   ROOT_DOMAIN,
   // Host that serves the builder dashboard (e.g. app.example.com). Defaults to the root domain.
-  APP_HOST: (process.env.APP_HOST || ROOT_DOMAIN).toLowerCase(),
+  APP_HOST: (process.env.APP_HOST || (noDomainOnVercel && process.env.VERCEL_PROJECT_PRODUCTION_URL) || ROOT_DOMAIN).toLowerCase(),
+  // Serve published sites at /s/<name> on the app host (always available; the default link when there's no domain).
+  PATH_SITES: noDomainOnVercel || process.env.PATH_SITES === 'true',
   PROTOCOL: process.env.PROTOCOL || (isLocal && !onVercel ? 'http' : 'https'),
   // Port shown in generated URLs (only needed in local dev).
   PUBLIC_PORT: process.env.PUBLIC_PORT !== undefined ? process.env.PUBLIC_PORT : isLocal && !onVercel ? String(PORT) : '',

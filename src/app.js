@@ -53,8 +53,8 @@ const SUBDOMAIN_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const HOSTNAME_RE = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 
 const portSuffix = cfg.PUBLIC_PORT && !['80', '443'].includes(cfg.PUBLIC_PORT) ? ':' + cfg.PUBLIC_PORT : '';
-const siteBaseUrl = (sub) => `${cfg.PROTOCOL}://${sub}.${cfg.ROOT_DOMAIN}${portSuffix}`;
 const appUrl = (p) => `${cfg.PROTOCOL}://${cfg.APP_HOST}${portSuffix}${p}`;
+const siteBaseUrl = (sub) => (cfg.PATH_SITES ? appUrl('/s/' + sub) : `${cfg.PROTOCOL}://${sub}.${cfg.ROOT_DOMAIN}${portSuffix}`);
 
 async function siteUrls(site) {
   const doms = await db.all('SELECT hostname FROM domains WHERE site_id = ? AND verified_at IS NOT NULL ORDER BY id', site.id);
@@ -178,17 +178,17 @@ siteRouter.post('/__form', express.urlencoded({ extended: false, limit: '20kb' }
         site.id, String(b.page || '').slice(0, 60), String(b.name || '').slice(0, 200), String(b.email || '').slice(0, 200), String(b.message || '').slice(0, 5000));
     }
   }
-  res.send(R.renderPage(JSON.parse(site.published_data), b.page, { mode: 'live', notice: 'Thanks! Your message has been sent.' }));
+  res.send(R.renderPage(JSON.parse(site.published_data), b.page, { mode: 'live', base: req.siteBase, notice: 'Thanks! Your message has been sent.' }));
 }));
 siteRouter.get('/robots.txt', (req, res) => res.type('text/plain').send('User-agent: *\nAllow: /\n'));
 siteRouter.get(/^\/([a-z0-9-]*)\/?$/, (req, res) => {
   const data = JSON.parse(req.siteRow.published_data);
   const slug = req.params[0] || '';
   if (!R.findPage(data, slug)) {
-    return res.status(404).send(R.renderPage({ ...data, pages: [{ slug: '', title: 'Not found', blocks: [{ type: 'text', props: { heading: 'Page not found', body: 'Sorry, that page does not exist. [Go to the home page](/)', align: 'center' } }] }] }, '', { mode: 'live' }));
+    return res.status(404).send(R.renderPage({ ...data, pages: [{ slug: '', title: 'Not found', blocks: [{ type: 'text', props: { heading: 'Page not found', body: 'Sorry, that page does not exist. [Go to the home page](/)', align: 'center' } }] }] }, '', { mode: 'live', base: req.siteBase }));
   }
   res.set('Cache-Control', 'public, max-age=60');
-  res.send(R.renderPage(data, slug, { mode: 'live' }));
+  res.send(R.renderPage(data, slug, { mode: 'live', base: req.siteBase }));
 });
 siteRouter.use((req, res) => res.status(404).send('Not found'));
 
@@ -197,11 +197,24 @@ app.use(a(async (req, res, next) => {
   if (r.kind === 'app') return next();
   if (r.kind === 'site' && r.site.published_data) {
     req.siteRow = r.site;
+    req.siteBase = '/';
     return siteRouter(req, res, next);
   }
   res.status(404).type('html').send(`<!DOCTYPE html><meta name="viewport" content="width=device-width"><title>Site not found</title>
     <div style="font:18px system-ui;text-align:center;padding:15vh 20px;color:#444"><h1>There's nothing here yet</h1>
     <p>This site hasn't been published, or the address is wrong.</p><p><a href="${appUrl('/')}">Build your own site with ${V.APP_NAME}</a></p></div>`);
+}));
+
+// ---- Published sites by path on the app host: /s/<subdomain>/<page>
+// (used as the site address when there's no platform domain, e.g. a fresh Vercel deploy)
+app.use('/s/:sub', a(async (req, res, next) => {
+  const sub = String(req.params.sub || '').toLowerCase();
+  const site = SUBDOMAIN_RE.test(sub) ? await db.get('SELECT * FROM sites WHERE subdomain = ? AND published_data IS NOT NULL', sub) : null;
+  if (!site) return res.status(404).send(page(req, 'Not found', V.message("There's nothing here yet", "This site hasn't been published, or the address is wrong.", { href: '/', label: 'Go home' })));
+  if (req.originalUrl.split('?')[0] === '/s/' + req.params.sub) return res.redirect(301, '/s/' + sub + '/');
+  req.siteRow = site;
+  req.siteBase = '/s/' + sub + '/';
+  siteRouter(req, res, next);
 }));
 
 // ---- Builder app (app hosts only from here on)
@@ -456,6 +469,9 @@ app.post('/sites/:id/domains', requireUser, a(async (req, res) => {
   if (await db.get('SELECT 1 FROM domains WHERE hostname = ?', host)) return flashRedirect(res, back, 'That domain is already connected to a site.', 'err');
   if ((await db.get('SELECT COUNT(*)::int AS n FROM domains WHERE site_id = ?', site.id)).n >= 10) return flashRedirect(res, back, 'Domain limit reached.', 'err');
 
+  if (cfg.onVercel && !vercel.enabled) {
+    return flashRedirect(res, back, 'Custom domains need VERCEL_API_TOKEN and VERCEL_PROJECT_ID set in the Vercel project settings (see README).', 'err');
+  }
   // On Vercel: attach the domain to the project so Vercel routes it here and issues HTTPS.
   let providerRecords = null;
   if (vercel.enabled) {

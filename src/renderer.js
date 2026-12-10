@@ -374,7 +374,7 @@
         if (p.showForm !== 'no') {
           const live = ctx.mode === 'live';
           form =
-            '<form class="card form" method="post" action="' + (live ? '/__form' : '#') + '"' + (live ? '' : ' onsubmit="return false"') + '>' +
+            '<form class="card form" method="post" action="' + (live ? esc(ctx.base + '__form') : '#') + '"' + (live ? '' : ' onsubmit="return false"') + '>' +
             '<input type="hidden" name="page" value="' + esc(ctx.page.slug) + '">' +
             '<input type="text" name="website" tabindex="-1" autocomplete="off" class="hp" aria-hidden="true">' +
             '<label>Name<input name="name" required maxlength="200"></label>' +

@@ -1,6 +1,9 @@
 // Server-rendered pages for the builder dashboard.
 const { esc } = require('./renderer');
-const { ROOT_DOMAIN, CNAME_TARGET, SERVER_IP } = require('./config');
+const { ROOT_DOMAIN, CNAME_TARGET, SERVER_IP, PATH_SITES, APP_HOST } = require('./config');
+// How a site address is shown: 'name.example.com', or 'app.vercel.app/s/name' without a platform domain.
+const addrPrefix = PATH_SITES ? APP_HOST + '/s/' : '';
+const addrSuffix = PATH_SITES ? '' : '.' + ROOT_DOMAIN;
 
 const APP_NAME = process.env.APP_NAME || 'SiteForge';
 
@@ -22,7 +25,7 @@ function layout({ title, user, body, flash, wide }) {
 function landing() {
   return `<section class="landing">
   <h1>Build a beautiful website in minutes</h1>
-  <p class="lead">Pick a template, customize every block with a visual editor, and publish to a free <b>yourname.${esc(ROOT_DOMAIN)}</b> address — or connect your own domain.</p>
+  <p class="lead">Pick a template, customize every block with a visual editor, and publish to a free <b>${esc(addrPrefix)}yourname${esc(addrSuffix)}</b> address — or connect your own domain.</p>
   <div class="row"><a class="btn" href="/signup">Start for free</a><a class="btn ghost" href="/templates">Browse templates</a></div>
   <div class="steps">
     <div><b>1. Choose</b><span>Start from a professionally designed template or a blank page.</span></div>
@@ -123,9 +126,9 @@ function settingsPage(site, domains, urls, submissions, flash) {
   </section>
 
   <section class="card">
-    <h2>2. Free subdomain</h2>
+    <h2>2. Free ${PATH_SITES ? 'address' : 'subdomain'}</h2>
     <form method="post" action="/sites/${site.id}/subdomain" class="inline-form">
-      <div class="affix"><input name="subdomain" value="${esc(site.subdomain)}" pattern="[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?" required maxlength="63"><span>.${esc(ROOT_DOMAIN)}</span></div>
+      <div class="affix">${addrPrefix ? `<span class="pre">${esc(addrPrefix)}</span>` : ''}<input name="subdomain" value="${esc(site.subdomain)}" pattern="[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?" required maxlength="63">${addrSuffix ? `<span>${esc(addrSuffix)}</span>` : ''}</div>
       <button class="btn sm">Save</button>
     </form>
     <p class="muted small">Lowercase letters, numbers and hyphens.</p>

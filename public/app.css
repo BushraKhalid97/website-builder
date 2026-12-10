@@ -42,3 +42,4 @@ table{border-collapse:collapse;width:100%;margin:12px 0;font-size:.9rem}th,td{bo
 .danger-zone{border-color:#fecaca}
 @media(max-width:700px){.steps{grid-template-columns:1fr}.topbar{padding:0 14px}.topbar nav{gap:12px}.who{display:none}}
 .who{text-decoration:none}.forgot{margin:-6px 0 14px;text-align:right}.narrow{max-width:380px}
+.affix span.pre{border-left:0;border-right:1px solid var(--bd)}
